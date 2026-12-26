@@ -1,0 +1,94 @@
+import test, { mock } from 'node:test';
+import assert from 'node:assert/strict';
+import { backupDue, change, dueOn, guess, habits, itemAt, month, monthly, nextDue, parseEntry, toRate, year, yearlyFix, daysLeft } from '../js/calc.js';
+import { fresh, newItem, normalize } from '../js/store.js';
+import { addMonths, cents, eur } from '../js/util.js';
+
+mock.timers.enable({ apis: ['Date'], now: new Date(2026, 11, 26, 12) });
+const buy = (date, amount, cat = null, more = {}) => ({ id: date + amount, type: 'buy', date, title: 'X', amount, cat, art: null, kind: null, later: false, rate: null, uses: 0, ...more });
+
+test('Beträge lesen', () => {
+  for (const [s, c] of [['1.284,60', 128460], ['12.5', 1250], ['1.200', 120000], ['', 0], ['50', 5000], ['0,07', 7]]) assert.equal(cents(s), c, s);
+  assert.equal(eur(-128460), '−1.284,60 €');
+});
+
+test('Eingabezeile zerlegen', () => {
+  for (const [s, amount, rest] of [
+    ['50 Netto Lebensmittel', 5000, 'Netto Lebensmittel'], ['70 Euro Pokemon Wind Switch 2', 7000, 'Pokemon Wind Switch 2'],
+    ['Pokemon Switch 2 70€', 7000, 'Pokemon Switch 2'], ['Switch 2 Spiel 59,99', 5999, 'Switch 2 Spiel'], ['1.200,50 Sofa', 120050, 'Sofa'],
+    ['4,00 € 5 Euro Burger', 400, '5 Euro Burger'], ['Rewe', 0, 'Rewe'], ['Rewe 23.15', 2315, 'Rewe']
+  ]) assert.deepEqual(parseEntry(s), { amount, rest }, s);
+});
+
+test('Kategorie vorschlagen', () => {
+  const d = fresh();
+  assert.deepEqual(guess(d, 'buy', 'Netto Lebensmittel'), { cat: 'food', art: null, title: 'Netto' });
+  assert.deepEqual(guess(d, 'buy', 'Videospiel Hades'), { cat: 'tech', art: 'spiel', title: 'Hades' });
+  assert.deepEqual(guess(d, 'buy', 'Frieren Manga'), { cat: 'book', art: 'manga', title: 'Frieren' });
+  assert.equal(guess(d, 'buy', 'Netto').cat, null);
+  d.tx.push({ ...buy('2026-12-01', 100, 'food'), title: 'Netto' });
+  assert.equal(guess(d, 'buy', 'netto').cat, 'food');
+  assert.equal(guess(d, 'in', 'Rückzahlung Gas').kind, 'refund');
+});
+
+test('Intervalle: verteilt oder voll im Fälligkeitsmonat', () => {
+  const v = { amount: 24000, every: 12, start: 2, spread: true, paused: false };
+  assert.equal(monthly(v, '2026-12'), 2000);
+  assert.equal(monthly({ ...v, spread: false }, '2026-12'), 0);
+  assert.equal(monthly({ ...v, spread: false }, '2027-03'), 24000);
+  assert.equal(nextDue({ ...v, spread: false }, '2026-12'), '2027-03');
+  assert.equal(monthly({ ...v, every: 3, start: 1, spread: false }, '2026-11'), 24000);
+  assert.equal(monthly({ ...v, paused: true }, '2026-12'), 0);
+});
+
+test('Änderungen und Löschen wirken nicht rückwirkend', () => {
+  const it = newItem('Miete', '2026-10');
+  change(it.vers, '2026-10', { amount: 80000 });
+  change(it.vers, '2026-12', { amount: 85000 });
+  assert.equal(monthly(itemAt(it, '2026-11'), '2026-11'), 80000);
+  assert.equal(monthly(itemAt(it, '2026-12'), '2026-12'), 85000);
+  it.end = '2026-12';
+  assert.equal(itemAt(it, '2026-12'), null);
+  assert.equal(itemAt(it, '2026-11').amount, 80000);
+  assert.equal(itemAt(it, '2026-09'), null);
+});
+
+test('Monat: Investiertes und Rest zählen als gespart, Extra zum Budget, Müll nicht', () => {
+  const d = fresh();
+  d.salary[0].amount = 285000;
+  change(d.groups[0].items[0].vers, '2026-12', { amount: 85000 });
+  d.invest['2026-12'] = 35000;
+  d.tx.push(buy('2026-12-02', 5000, 'food'), { ...buy('2026-12-03', 4500), type: 'in' }, { ...buy('2026-12-04', 600), type: 'waste' });
+  const m = month(d, '2026-12');
+  assert.deepEqual([m.income, m.fix, m.spent, m.free, m.saved, m.waste], [289500, 85000, 5000, 164500, 199500, 600]);
+  assert.equal(month(d, '2026-11').tracked, false);
+  assert.equal(year(d, 2026).filter(Boolean).length, 1);
+  assert.equal(daysLeft('2026-12'), 6);
+  assert.equal(yearlyFix(d)[0].amount, 1020000);
+});
+
+test('Bewertung nach sechs Monaten, Beispiele zählen nirgends', () => {
+  const d = fresh();
+  assert.equal(toRate(d).length, 2);
+  assert.equal(habits(d, 2026).inYear.length, 0);
+  d.tx.push(buy('2026-06-27', 100, 'tech', { later: true }));
+  assert.equal(toRate(d).length, 2);
+  assert.equal(dueOn({ date: '2026-08-31' }), '2027-02-28');
+  assert.equal(addMonths('2026-12-26', -6), '2026-06-26');
+});
+
+test('Sicherung: hin und zurück gleich, Unfug wird abgelehnt', () => {
+  const d = fresh();
+  assert.deepEqual(normalize(JSON.parse(JSON.stringify(d))), d);
+  assert.throws(() => normalize({}));
+  assert.throws(() => normalize({ ...d, tx: [{ id: 'a', type: 'buy', date: '2026-13-01', title: '', amount: 1 }] }));
+  assert.throws(() => normalize({ ...d, tx: [{ ...buy('2026-12-01', -5) }] }));
+  assert.equal(normalize({ ...d, cats: d.cats.map(c => ({ ...c, color: 'red;x' })) }).cats[0].color, '#3E6FB0');
+});
+
+test('Erinnerung an die Sicherung nach 30 Tagen', () => {
+  const d = fresh();
+  assert.equal(backupDue(d), false);
+  assert.equal(backupDue({ ...d, since: '2026-11-26' }), true);
+  assert.equal(backupDue({ ...d, lastBackup: '2026-12-20', since: '2026-01-01' }), false);
+});
