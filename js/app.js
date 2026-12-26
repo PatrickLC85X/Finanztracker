@@ -1,15 +1,15 @@
-import { change, CAT_ARTS, ARTS, INCOME, RATES, firstMonth, firstYear, itemAt, open, parseEntry, real, toRate } from './calc.js';
+import { change, CAT_ARTS, ARTS, INCOME, RATES, base, firstMonth, firstYear, investMonth, itemAt, lastYear, open, parseEntry, toRate } from './calc.js';
 import * as haiku from './haiku.js';
 import * as store from './store.js';
-import { addYm, cents, eur, thisMonth, today, uid, ymOf } from './util.js';
-import { SHEETS, draftEntry, isPage, layerView, pageView, toastView } from './views.js';
+import { addYm, cents, monthLong, plain, thisMonth, today, uid, ymOf } from './util.js';
+import { SHEETS, draftEntry, isForm, isPage, layerView, pageView, toastView } from './views.js';
 
 let data, dayShown = today(), hiddenAt = 0, toastTimer;
 const $ = id => document.getElementById(id);
 const ui = {
-  locked: true, pin: '', wrong: false, route: 'monat', base: 'monat', arg: '', month: thisMonth(), day: null, all: false, toast: null, error: '', busy: '',
-  draft: null, sorted: [], sortOpen: null, group: null, item: null, naming: null, cat: null, kind: 'spiel', archYear: +today().slice(0, 4), query: '',
-  anTab: 'fin', year: +today().slice(0, 4), pick: null, allFix: false, rateId: null, rate: null, uses: 0, wish: '', wait: 30, importing: null, pinForm: false, pinMsg: ''
+  locked: true, pin: '', wrong: false, route: 'monat', base: 'monat', arg: '', month: '', day: null, all: false, toast: null, error: '', busy: '',
+  draft: null, sorted: [], sortOpen: null, group: null, form: null, ask: null, kind: 'spiel', archYear: 0, query: '',
+  anTab: 'fin', year: 0, pick: null, allFix: false, rateId: null, rate: null, uses: 0, wish: '', wait: 30, importing: null, pinForm: false, pinMsg: ''
 };
 
 // ---------- Anzeige: vorhandene Elemente werden angepasst statt ersetzt, damit Eingaben und Regler nicht abreißen ----------
@@ -89,16 +89,29 @@ function back() {
 const newDraft = mode => ({ id: null, mode, text: '', date: today(), open: false });
 function arrive() {
   let [name, arg = ''] = location.hash.replace(/^#\/?/, '').split('/');
-  if (!isPage(name) || (name === 'abschluss' && !(/^\d{4}-\d\d$/.test(arg) && arg >= data.start && arg < thisMonth())) || (name === 'buchung' && !real(data).some(t => t.id === arg))) { name = 'monat'; arg = ''; history.replaceState(history.state, '', '#/monat'); }
+  if (!isPage(name) || (name === 'abschluss' && !(/^\d{4}-\d\d$/.test(arg) && arg >= data.start && arg < thisMonth())) || (name === 'buchung' && !tx(arg)) || (isForm(name) && !openForm(name, arg)) || (name === 'loeschen' && !ui.ask)) { name = 'monat'; arg = ''; history.replaceState(history.state, '', '#/monat'); }
   Object.assign(ui, { route: name, arg, error: '', day: null });
   if (!(name in SHEETS)) ui.base = name;
   if (name === 'eintragen') { ui.draft = newDraft(ui.nextMode ?? 'buy'); ui.nextMode = null; }
-  if (name === 'buchung') { const t = data.tx.find(x => x.id === arg); ui.draft = { id: t.id, mode: t.type, text: `${eur(t.amount)} ${t.type === 'waste' ? '' : t.title}`.trim(), date: t.date, cat: t.cat, art: t.art, kind: t.kind, later: t.later, open: false }; }
+  if (name === 'buchung') { const t = data.tx.find(x => x.id === arg); ui.draft = { id: t.id, mode: t.type, title: t.title, amount: plain(t.amount), date: t.date, cat: t.cat, art: t.art, kind: t.kind, later: t.later, open: false }; }
   if (name === 'einsortieren') { ui.sorted = []; ui.sortOpen = open(data)[0]?.id ?? null; }
   if (name === 'bewerten') nextRating();
   if (name === 'einstellungen') Object.assign(ui, { importing: null, pinForm: false, pinMsg: '' });
   render();
   if (name === 'eintragen' && !ui.locked) $('eingabe').focus();
+}
+/** Füllt das Formular für eine vorhandene Zeile oder, mit „neu“, für eine neue. */
+function openForm(kind, arg) {
+  if (arg === 'neu') return ui.form?.kind === kind && !ui.form.id;
+  const it = kind === 'posten' && findItem(arg), v = it && itemAt(it, ym()), g = kind === 'kategorie' && data.groups.find(x => x.id === arg && !x.end), c = kind === 'budget' && data.cats.find(x => x.id === arg && !x.gone), w = kind === 'wunsch' && data.wishes.find(x => x.id === arg && !x.dropped);
+  const found = v ? { ...v, amount: v.amount ? plain(v.amount) : '' } : g ? { name: g.name } : c ? { name: c.name, color: c.color } : w ? { name: w.name, amount: plain(w.amount), wait: w.wait } : null;
+  if (found) ui.form = { ...found, kind, id: arg };
+  return !!found;
+}
+function newForm(kind, fields) {
+  ui.form = { kind, id: null, name: '', ...fields };
+  go(`${kind}/neu`);
+  $('f-name')?.focus();
 }
 function nextRating(skip) {
   const list = toRate(data), other = list.filter(t => t.id !== skip), from = other.length ? other : list;
@@ -112,8 +125,7 @@ function enter() {
 
 // ---------- Aktionen ----------
 
-const ym = () => thisMonth(), group = () => data.groups.find(g => g.id === ui.group), item = () => group().items.find(i => i.id === ui.item);
-const setItem = (patch, id) => commit(() => change(item().vers, ym(), patch), id);
+const ym = () => base(data), findItem = id => data.groups.flatMap(g => g.items).find(i => i.id === id);
 const cat = id => data.cats.find(c => c.id === id), tx = id => data.tx.find(t => t.id === id);
 
 function download(name, type, text) {
@@ -137,7 +149,7 @@ const act = {
   all: () => { ui.all = !ui.all; render(); },
   undo: () => {
     const before = ui.toast?.undo;
-    if (before && commit(() => { data = JSON.parse(before); })) { ui.toast = null; Object.assign(ui, { item: null, naming: null, cat: null }); if (ui.route === 'bewerten') nextRating(); render(); }
+    if (before && commit(() => { data = JSON.parse(before); })) { ui.toast = null; if (ui.route === 'bewerten') nextRating(); render(); }
   },
 
   mode: m => { if (ui.draft.id) return; ui.draft = { ...newDraft(m), text: ui.draft.text, date: ui.draft.date }; render(); $('eingabe').focus(); },
@@ -152,8 +164,9 @@ const act = {
       if (f.id) Object.assign(tx(f.id), e); else data.tx.push({ id: uid(), ...e, rate: null, uses: 0 });
     });
     if (!ok) return;
-    if (!f.id) ui.month = ymOf(e.date);
-    if (!f.id) toast(e.type === 'waste' ? 'Weggeworfenes gemerkt' : 'Eingetragen');
+    const early = ymOf(e.date) < data.start;
+    if (!f.id && !early) ui.month = ymOf(e.date);
+    toast(early ? `Gespeichert. ${monthLong(ymOf(e.date))} zählt nicht mit.` : f.id ? 'Gespeichert' : e.type === 'waste' ? 'Weggeworfenes gemerkt' : 'Eingetragen');
     back();
   },
   delEntry: () => { const id = ui.draft.id; ui.route = ui.base; if (commit(() => { data.tx = data.tx.filter(t => t.id !== id); }, 'Buchung gelöscht')) back(); },
@@ -173,26 +186,45 @@ const act = {
   }),
 
   costTab: t => go(t, true),
-  group: id => { Object.assign(ui, { group: ui.group === id ? null : id, item: null, naming: null }); render(); },
-  item: id => { ui.item = ui.item === id ? null : id; render(); },
-  itEvery: n => setItem({ every: +n }),
-  itSpread: () => setItem({ spread: !itemAt(item(), ym()).spread }),
-  itPause: () => setItem({ paused: !itemAt(item(), ym()).paused }),
-  itDel: () => { const it = item(); ui.item = null; commit(() => { it.end = ym(); }, 'Posten gelöscht'); },
-  itAdd: () => { const it = store.newItem(''); commit(() => { group().items.push(it); ui.item = it.id; }); $('n' + it.id)?.focus(); },
-  grAdd: () => { const id = uid(); commit(() => { data.groups.push({ id, name: '', end: null, items: [] }); Object.assign(ui, { group: id, naming: id, item: null }); }); $('g' + id)?.focus(); },
-  grRename: () => { ui.naming = ui.naming === ui.group ? null : ui.group; render(); $('g' + ui.naming)?.focus(); },
-  grDel: () => { const g = group(); Object.assign(ui, { group: null, item: null, naming: null }); commit(() => { g.end = ym(); g.items.forEach(i => { i.end ??= ym(); }); }, 'Hauptkategorie gelöscht'); },
+  group: id => { ui.group = ui.group === id ? null : id; render(); },
+  itAdd: id => newForm('posten', { group: id, amount: '', every: 1, start: +ym().slice(5) - 1, spread: true, paused: false }),
+  grAdd: () => newForm('kategorie'),
+  catAdd: () => { const used = data.cats.filter(c => !c.gone).map(c => c.color); newForm('budget', { color: (store.COLORS.find(c => !used.includes(c[1])) ?? store.COLORS[7])[1] }); },
+  formSet: arg => { const [k, v] = arg.split('|'); ui.form[k] = k === 'color' ? v : +v; render(); },
+  formFlip: k => { ui.form[k] = !ui.form[k]; render(); },
+  saveForm: () => {
+    const f = ui.form, name = f.name.trim(), amount = cents(f.amount ?? '');
+    if (!name || (f.kind === 'wunsch' && !amount)) return;
+    const ok = commit(() => {
+      if (f.kind === 'posten') {
+        const fields = { name, amount, every: f.every, start: f.start, spread: f.spread, paused: f.paused };
+        if (f.id) change(findItem(f.id).vers, ym(), fields); else data.groups.find(g => g.id === f.group).items.push(store.newItem(fields, ym()));
+      } else if (f.kind === 'kategorie') {
+        if (f.id) data.groups.find(g => g.id === f.id).name = name; else { ui.group = uid(); data.groups.push({ id: ui.group, name, end: null, items: [] }); }
+      } else if (f.kind === 'budget') {
+        if (f.id) Object.assign(cat(f.id), { name, color: f.color }); else data.cats.push({ id: 'c' + uid(), name, color: f.color, gone: false, limits: [{ from: ym(), amount: 0 }] });
+      } else Object.assign(data.wishes.find(w => w.id === f.id), { name, amount, wait: f.wait });
+    });
+    if (ok) { toast(f.id ? 'Gespeichert' : 'Hinzugefügt'); back(); }
+  },
+  // Die Rückfrage ersetzt das Formular, damit „Zurück“ direkt zur Liste führt.
+  askDelete: () => { ui.ask = { kind: ui.form.kind, id: ui.form.id }; go('loeschen', true); },
+  doDelete: () => {
+    const { kind, id } = ui.ask;
+    ui.route = ui.base;
+    const ok = commit(() => {
+      if (kind === 'posten') findItem(id).end = ym();
+      else if (kind === 'kategorie') { const g = data.groups.find(x => x.id === id); g.end = ym(); g.items.forEach(i => { i.end ??= ym(); }); }
+      else { cat(id).gone = true; change(cat(id).limits, ym(), { amount: 0 }); }
+    }, kind === 'posten' ? 'Posten gelöscht' : 'Kategorie gelöscht');
+    ui.ask = null;
+    back();
+  },
 
-  cat: id => { ui.cat = ui.cat === id ? null : id; render(); },
-  color: arg => { const [id, c] = arg.split('|'); commit(() => { cat(id).color = c; }); },
-  catDel: id => { ui.cat = null; commit(() => { cat(id).gone = true; change(cat(id).limits, ym(), { amount: 0 }); }, 'Kategorie gelöscht'); },
-  catAdd: () => { const id = 'c' + uid(), used = data.cats.filter(c => !c.gone).map(c => c.color); commit(() => { data.cats.push({ id, name: '', color: (store.COLORS.find(c => !used.includes(c[1])) ?? store.COLORS[7])[1], gone: false, limits: [{ from: ym(), amount: 0 }] }); ui.cat = id; }); $('c' + id)?.focus(); },
-
-  archYear: n => { ui.archYear = Math.min(+today().slice(0, 4), Math.max(firstYear(data), ui.archYear + +n)); render(); },
+  archYear: n => { ui.archYear = Math.min(lastYear(data), Math.max(firstYear(data), ui.archYear + +n)); render(); },
   kindTab: k => { ui.kind = k; render(); },
   anTab: t => { ui.anTab = t; render(); },
-  anYear: n => { ui.year = Math.min(+today().slice(0, 4), Math.max(firstYear(data), ui.year + +n)); ui.pick = null; render(); },
+  anYear: n => { ui.year = Math.min(lastYear(data), Math.max(firstYear(data), ui.year + +n)); ui.pick = null; render(); },
   pick: i => { ui.pick = +i; render(); },
   allFix: () => { ui.allFix = !ui.allFix; render(); },
   review: () => withHaiku('review', async () => { const text = await haiku.review(store.getApiKey(), data); commit(() => { data.analysis = { at: today(), text }; }); }),
@@ -201,7 +233,7 @@ const act = {
   saveRate: () => {
     const t = tx(ui.rateId);
     if (!t || ui.rate === null) return;
-    commit(() => { if (t.demo) data.tx = data.tx.filter(x => x !== t); else Object.assign(t, { rate: ui.rate, uses: ui.rate === 0 ? ui.uses : 0 }); }, 'Bewertet');
+    commit(() => { Object.assign(t, { rate: ui.rate, uses: ui.rate === 0 ? ui.uses : 0 }); }, 'Bewertet');
     nextRating(); render(); scrollTo(0, 0);
   },
   skipRate: () => { if (toRate(data).length < 2) return back(); nextRating(ui.rateId); render(); scrollTo(0, 0); },
@@ -214,7 +246,7 @@ const act = {
   },
   buyWish: id => { const w = data.wishes.find(x => x.id === id); commit(() => { data.wishes = data.wishes.filter(x => x !== w); data.tx.push({ id: uid(), type: 'buy', date: today(), title: w.name, amount: w.amount, cat: null, art: null, kind: null, later: true, rate: null, uses: 0 }); }, 'Als Kauf eingetragen'); },
   dropWish: id => commit(() => { data.wishes.find(x => x.id === id).dropped = today(); }, 'Verworfen'),
-  closeMonth: () => { commit(() => { data.closed = addYm(ym(), -1); }); ui.month = ym(); go('monat', true); },
+  closeMonth: () => { commit(() => { data.closed = addYm(thisMonth(), -1); }); ui.month = ym(); go('monat', true); },
 
   backup: () => {
     const before = data.lastBackup;
@@ -223,11 +255,11 @@ const act = {
     catch { commit(() => { data.lastBackup = before; }); toast('Die Sicherung konnte nicht gespeichert werden.'); render(); }
   },
   cancelImport: () => { ui.importing = null; render(); },
-  doImport: () => { const next = ui.importing.data; ui.importing = null; if (commit(() => { data = next; }, 'Sicherung eingespielt')) { Object.assign(ui, { month: ym(), group: null, item: null, cat: null }); render(); } },
+  doImport: () => { const next = ui.importing.data; ui.importing = null; if (commit(() => { data = next; }, 'Sicherung eingespielt')) { Object.assign(ui, { month: ym(), group: null }); render(); } },
   remind: () => commit(() => { data.remind = !data.remind; }),
   csv: () => {
     const safe = s => `"${(/^[=+\-@\t]/.test(s) ? "'" + s : s).replace(/"/g, '""')}"`, name = { buy: 'Ausgabe', in: 'Einnahme', waste: 'Weggeworfen' };
-    const rows = [...real(data)].sort((a, b) => a.date < b.date ? -1 : 1).map(t => [t.date.split('-').reverse().join('.'), name[t.type], safe(t.title), safe(t.type === 'in' ? (INCOME.find(k => k[0] === t.kind) ?? INCOME[3])[1] : cat(t.cat)?.name ?? ''), ARTS.find(a => a[0] === t.art)?.[2] ?? '', (t.amount / 100).toFixed(2).replace('.', ','), t.rate === null ? '' : safe(RATES[t.rate])].join(';'));
+    const rows = [...data.tx].sort((a, b) => a.date < b.date ? -1 : 1).map(t => [t.date.split('-').reverse().join('.'), name[t.type], safe(t.title), safe(t.type === 'in' ? (INCOME.find(k => k[0] === t.kind) ?? INCOME[3])[1] : cat(t.cat)?.name ?? ''), ARTS.find(a => a[0] === t.art)?.[2] ?? '', (t.amount / 100).toFixed(2).replace('.', ','), t.rate === null ? '' : safe(RATES[t.rate])].join(';'));
     download(`finanztracker-${today()}.csv`, 'text/csv;charset=utf-8', '\uFEFF' + ['Datum;Typ;Titel;Kategorie;Archiv;Betrag;Bewertung', ...rows].join('\r\n'));
     toast('CSV-Datei in deinen Downloads'); render();
   },
@@ -243,16 +275,16 @@ const act = {
 const type = {
   draft: v => { const f = ui.draft; f.text = v; render(); },
   draftDate: v => { if (v && v <= today()) ui.draft.date = v; render(); },
+  draftField: (v, k) => { ui.draft[k] = v; render(); },
   account: v => commit(() => { data.account = cents(v); }),
-  invest: v => commit(() => { data.invest[ui.month] = cents(v); }),
+  etf: v => commit(() => { data.etf = cents(v); }),
+  stocks: v => commit(() => { data.stocks = cents(v); }),
+  invest: v => commit(() => { data.invest[investMonth(data, ui.month)] = cents(v); }),
   salary: v => commit(() => change(data.salary, ym(), { amount: cents(v) })),
-  itName: v => setItem({ name: v }),
-  itAmount: v => setItem({ amount: cents(v) }),
-  itStart: v => setItem({ start: +v }),
-  grName: v => commit(() => { group().name = v; }),
+  itAmount: (v, id) => commit(() => change(findItem(id).vers, ym(), { amount: cents(v) })),
+  form: (v, k) => { ui.form[k] = v; render(); },
+  formStart: v => { ui.form.start = +v; render(); },
   limit: (v, id) => commit(() => change(cat(id).limits, ym(), { amount: cents(v) })),
-  slide: (v, id) => commit(() => change(cat(id).limits, ym(), { amount: +v * 100 })),
-  catName: (v, id) => commit(() => { cat(id).name = v; }),
   query: v => { ui.query = v; render(); },
   uses: v => { ui.uses = Math.min(parseInt(v, 10) || 0, 99999); render(); },
   wish: v => { ui.wish = v; render(); },
@@ -313,7 +345,7 @@ addEventListener('storage', e => { if (store.isDataKey(e.key) && e.newValue) { t
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { hiddenAt = Date.now(); return; }
   if (Date.now() - hiddenAt > 5 * 60000) Object.assign(ui, { locked: true, pin: '', wrong: false });
-  if (dayShown !== today()) { if (ui.month === ymOf(dayShown)) ui.month = ym(); if (ui.draft?.date === dayShown && !ui.draft.id) ui.draft.date = today(); if (ui.year === +dayShown.slice(0, 4)) ui.year = +today().slice(0, 4); dayShown = today(); }
+  if (dayShown !== today()) { if (ui.month === ymOf(dayShown)) ui.month = ym(); if (ui.draft?.date === dayShown && !ui.draft.id) ui.draft.date = today(); if (ui.year === +dayShown.slice(0, 4)) ui.year = lastYear(data); if (ui.archYear === +dayShown.slice(0, 4)) ui.archYear = lastYear(data); dayShown = today(); }
   render();
 });
 
@@ -321,6 +353,7 @@ document.addEventListener('visibilitychange', () => {
 
 try {
   data = store.load();
+  Object.assign(ui, { month: base(data), year: lastYear(data), archYear: lastYear(data) });
   history.replaceState({ i: 0 }, '', location.hash || '#/monat');
   render();
   navigator.storage?.persist?.();

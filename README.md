@@ -13,6 +13,7 @@ Die Start-PIN ist `1234`, änderbar unter Analyse → Einstellungen.
 - **Daten:** liegen nur im Speicher von Chrome auf diesem Handy. Wer die Websitedaten löscht, löscht auch das Haushaltsbuch. Deshalb regelmäßig sichern.
 - **PIN:** ein Sichtschutz, keine Verschlüsselung. Vergessen? Websitedaten löschen und die letzte Sicherung einspielen. Dann gilt wieder `1234`.
 - **Haiku:** Einsortieren und Auswertung brauchen einen eigenen Anthropic-API-Key, der in den Einstellungen eingetragen wird. Er steht weder im Code noch in der Sicherung. Gesendet wird nur auf Knopfdruck: beim Einsortieren Titel und Betrag der offenen Käufe, bei der Auswertung Summen, die teuersten Käufe und die Fehlkäufe.
+- **Start:** Gezählt wird ab Januar 2027 (`START` in `js/store.js`). Buchungen davor bleiben gespeichert, zählen aber nirgends mit.
 - **Änderungen** an Gehalt, Fixkosten und Budgets gelten ab dem aktuellen Monat, ältere Monate bleiben, wie sie waren.
 
 ## Entwickeln

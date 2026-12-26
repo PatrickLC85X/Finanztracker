@@ -23,28 +23,34 @@ export const nextDue = (v, ym) => [...Array(12)].map((_, i) => addYm(ym, i)).fin
 export const groupSum = (g, ym) => sum(g.items, i => monthly(itemAt(i, ym), ym));
 export const limitAt = (cat, ym) => verAt(cat.limits, ym)?.amount ?? 0;
 
-export const real = d => d.tx.filter(t => !t.demo);
+/** Der Monat, der gerade zählt: vor dem Start ist das schon der Startmonat. */
+export const base = d => thisMonth() > d.start ? thisMonth() : d.start;
+/** Buchungen ab dem Startmonat. Alles davor zählt nirgends mit. */
+export const real = d => d.tx.filter(t => ymOf(t.date) >= d.start);
 export const open = d => real(d).filter(t => t.type === 'buy' && !t.cat);
 
 export function month(d, ym) {
-  const tx = real(d).filter(t => ymOf(t.date) === ym), of = type => tx.filter(t => t.type === type);
+  const tx = d.tx.filter(t => ymOf(t.date) === ym), of = type => tx.filter(t => t.type === type);
   const tracked = ym >= d.start, buys = of('buy'), ins = of('in');
   const salary = tracked ? verAt(d.salary, ym)?.amount ?? 0 : 0, extra = sum(ins, t => t.amount), income = salary + extra;
-  const fix = tracked ? sum(d.groups, g => groupSum(g, ym)) : 0, invest = d.invest[ym] ?? 0, spent = sum(buys, t => t.amount);
+  const fix = tracked ? sum(d.groups, g => groupSum(g, ym)) : 0, invest = tracked ? d.invest[ym] ?? 0 : 0, spent = sum(buys, t => t.amount);
   const budget = income - fix - invest;
   return { ym, tracked, tx, buys, ins, salary, extra, income, fix, invest, spent, budget, free: budget - spent, saved: budget - spent + invest, waste: sum(of('waste'), t => t.amount), days: daysIn(ym) };
 }
 export const catSpent = (m, id) => sum(m.buys.filter(t => t.cat === id), t => t.amount);
-export const daysLeft = (ym, now = today()) => ym === ymOf(now) ? daysIn(ym) - +now.slice(8) + 1 : 0;
+export const daysLeft = (ym, now = today()) => ym === ymOf(now) ? daysIn(ym) - +now.slice(8) + 1 : ym > ymOf(now) ? daysIn(ym) : 0;
 export const spentUntil = (m, day) => sum(m.buys.filter(t => +t.date.slice(8) <= day), t => t.amount);
 
-export const firstMonth = d => real(d).reduce((a, t) => ymOf(t.date) < a ? ymOf(t.date) : a, d.start);
-export const firstYear = d => +firstMonth(d).slice(0, 4);
+/** Monat, für den „In Aktien investiert“ gerade eingetragen wird. */
+export const investMonth = (d, ym) => ym >= d.start ? ym : base(d);
+export const firstMonth = d => d.tx.reduce((a, t) => ymOf(t.date) < a ? ymOf(t.date) : a, d.start);
+export const firstYear = d => +d.start.slice(0, 4);
+export const lastYear = d => +base(d).slice(0, 4);
 /** Alle zwölf Monate eines Jahres. Monate vor dem Start und in der Zukunft sind null. */
 export const year = (d, y) => [...Array(12)].map((_, i) => addYm(`${y}-01`, i)).map(ym => ym >= d.start && ym <= thisMonth() ? month(d, ym) : null);
 
 export const dueOn = t => addMonths(t.date, 6);
-export const toRate = (d, now = today()) => d.tx.filter(t => t.type === 'buy' && t.later && t.rate === null && dueOn(t) <= now);
+export const toRate = (d, now = today()) => real(d).filter(t => t.type === 'buy' && t.later && t.rate === null && dueOn(t) <= now);
 export const nextRate = d => real(d).filter(t => t.type === 'buy' && t.later && t.rate === null).map(dueOn).sort()[0];
 export const waited = (w, now = today()) => dayDiff(w.added, now);
 export const wishReady = w => waited(w) >= w.wait;
@@ -81,14 +87,14 @@ export function guess(d, mode, rest) {
     title = short || rest;
   } else {
     cat = live.find(c => c.name && rest.toLowerCase().includes(c.name.toLowerCase()))?.id ?? null;
-    const same = !cat && rest && real(d).findLast(t => t.type === 'buy' && t.cat && t.title.toLowerCase() === rest.toLowerCase());
+    const same = !cat && rest && d.tx.findLast(t => t.type === 'buy' && t.cat && t.title.toLowerCase() === rest.toLowerCase());
     if (same && known(same.cat)) { cat = same.cat; art = same.art; }
   }
   return { cat, art, title: cap(title) };
 }
 export const rateLater = cat => ['tech', 'book', 'wear', 'home'].includes(cat);
 
-export const yearlyFix = d => d.groups.flatMap(g => g.items).map(i => itemAt(i, thisMonth())).filter(v => v && !v.paused && v.amount)
+export const yearlyFix = d => d.groups.flatMap(g => g.items).map(i => itemAt(i, base(d))).filter(v => v && !v.paused && v.amount)
   .map(v => ({ name: v.name, amount: Math.round(v.amount * 12 / v.every) })).sort((a, b) => b.amount - a.amount);
 
 /** Kennzahlen eines Jahres rund um Käufe, für Analyse und Haiku. */

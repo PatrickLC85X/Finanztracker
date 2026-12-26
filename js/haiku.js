@@ -1,5 +1,5 @@
-import { ARTS, CAT_ARTS, daysLeft, food, habits, month, thirds, year, yearlyFix } from './calc.js';
-import { DAYS, monthLong, sum, thisMonth, today } from './util.js';
+import { ARTS, CAT_ARTS, base, daysLeft, food, habits, month, thirds, year, yearlyFix } from './calc.js';
+import { DAYS, monthLong, sum, today } from './util.js';
 
 const MODEL = 'claude-haiku-5-5';
 
@@ -64,9 +64,9 @@ export async function sort(key, cats, buys) {
 
 /** Was an Haiku geht: Kennzahlen, Jahres-Top-10 und Fehlkäufe, nicht die einzelnen Buchungen. */
 export function figures(d) {
-  const e = c => c / 100, ym = thisMonth(), y = +ym.slice(0, 4), m = month(d, ym), hab = habits(d, y), f = food(d, y);
+  const e = c => c / 100, ym = base(d), y = +ym.slice(0, 4), m = month(d, ym), hab = habits(d, y), f = food(d, y);
   return {
-    stand: today(), nutzt_die_app_seit: d.since, tage_uebrig_im_monat: daysLeft(ym),
+    stand: today(), zaehlt_ab: monthLong(d.start), tage_uebrig_im_monat: daysLeft(ym),
     monate: year(d, y).filter(Boolean).map(x => ({ monat: monthLong(x.ym), laeuft_noch: x.ym === ym, einnahmen: e(x.income), davon_extra: e(x.extra), fixkosten: e(x.fix), variabel: e(x.spent), investiert: e(x.invest), uebrig: e(x.free) })),
     kategorien_dieses_jahr: d.cats.map(c => ({ name: c.name, euro: e(sum(hab.inYear.filter(t => t.cat === c.id), t => t.amount)) })).filter(c => c.euro),
     fixkosten_pro_jahr: yearlyFix(d).slice(0, 8).map(x => ({ name: x.name, euro: e(x.amount) })),
