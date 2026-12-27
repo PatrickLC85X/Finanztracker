@@ -4,12 +4,12 @@ import * as store from './store.js';
 import { addYm, cents, monthLong, plain, thisMonth, today, uid, ymOf } from './util.js';
 import { SHEETS, draftEntry, isForm, isPage, layerView, pageView, toastView } from './views.js';
 
-let data, dayShown = today(), hiddenAt = 0, toastTimer;
+let data, dayShown = today(), toastTimer;
 const $ = id => document.getElementById(id);
 const ui = {
-  locked: true, pin: '', wrong: false, route: 'monat', base: 'monat', arg: '', month: '', day: null, all: false, toast: null, error: '', busy: '',
+  route: 'monat', base: 'monat', basePath: 'monat', arg: '', month: '', day: null, all: false, toast: null, error: '', busy: '',
   draft: null, sorted: [], sortOpen: null, group: null, form: null, ask: null, kind: 'spiel', archYear: 0, query: '',
-  anTab: 'fin', year: 0, pick: null, allFix: false, rateId: null, rate: null, uses: 0, wish: '', wait: 30, importing: null, pinForm: false, pinMsg: ''
+  anTab: 'fin', year: 0, pick: null, allFix: false, rateId: null, rate: null, uses: 0, wish: '', wait: 30, importing: null
 };
 
 // ---------- Anzeige: vorhandene Elemente werden angepasst statt ersetzt, damit Eingaben und Regler nicht abreißen ----------
@@ -45,7 +45,7 @@ function render() {
   mount($('page'), pageView(data, ui));
   mount($('layer'), layerView(data, ui));
   mount($('toast'), toastView(ui));
-  const sheet = !ui.locked && ui.route in SHEETS;
+  const sheet = ui.route in SHEETS;
   document.body.classList.toggle('locked', sheet);
   $('page').inert = sheet;
   // Ohne untere Leiste sitzen dort die Hauptknöpfe, dann erscheint der Hinweis oben.
@@ -84,21 +84,23 @@ function go(path, replace) {
   arrive();
 }
 function back() {
-  if (history.state?.i > 0) history.back(); else go('monat', true);
+  if (history.state?.i > 0) history.back(); else go(ui.route in SHEETS ? ui.basePath : 'monat', true);
 }
 const newDraft = mode => ({ id: null, mode, text: '', date: today(), open: false });
 function arrive() {
+  const from = ui.basePath, y = scrollY;
   let [name, arg = ''] = location.hash.replace(/^#\/?/, '').split('/');
-  if (!isPage(name) || (name === 'abschluss' && !(/^\d{4}-\d\d$/.test(arg) && arg >= data.start && arg < thisMonth())) || (name === 'buchung' && !tx(arg)) || (isForm(name) && !openForm(name, arg)) || (name === 'loeschen' && !ui.ask)) { name = 'monat'; arg = ''; history.replaceState(history.state, '', '#/monat'); }
+  if (!isPage(name) || (name === 'abschluss' && !(/^\d{4}-\d\d$/.test(arg) && arg >= data.start && arg < thisMonth())) || (name === 'buchung' && !tx(arg)) || (isForm(name) && !openForm(name, arg)) || (name === 'loeschen' && !ui.ask)) { [name, arg = ''] = (isPage(name) && ui.basePath || 'monat').split('/'); history.replaceState(history.state, '', `#/${name}${arg && '/' + arg}`); }
   Object.assign(ui, { route: name, arg, error: '', day: null });
-  if (!(name in SHEETS)) ui.base = name;
+  if (!(name in SHEETS)) { places[from] = y; ui.base = name; ui.basePath = name + (arg && '/' + arg); }
   if (name === 'eintragen') { ui.draft = newDraft(ui.nextMode ?? 'buy'); ui.nextMode = null; }
   if (name === 'buchung') { const t = data.tx.find(x => x.id === arg); ui.draft = { id: t.id, mode: t.type, title: t.title, amount: plain(t.amount), date: t.date, cat: t.cat, art: t.art, kind: t.kind, later: t.later, open: false }; }
   if (name === 'einsortieren') { ui.sorted = []; ui.sortOpen = open(data)[0]?.id ?? null; }
   if (name === 'bewerten') nextRating();
-  if (name === 'einstellungen') Object.assign(ui, { importing: null, pinForm: false, pinMsg: '' });
+  if (name === 'einstellungen') ui.importing = null;
   render();
-  if (name === 'eintragen' && !ui.locked) $('eingabe').focus();
+  remember();
+  if (name === 'eintragen') $('eingabe').focus();
 }
 /** Füllt das Formular für eine vorhandene Zeile oder, mit „neu“, für eine neue. */
 function openForm(kind, arg) {
@@ -117,10 +119,38 @@ function nextRating(skip) {
   const list = toRate(data), other = list.filter(t => t.id !== skip), from = other.length ? other : list;
   Object.assign(ui, { rateId: from[Math.floor(Math.random() * from.length)]?.id ?? null, rate: null, uses: 0 });
 }
-/** Nach dem Entsperren: am Monatsanfang zuerst den Abschluss zeigen. */
-function enter() {
-  const last = addYm(thisMonth(), -1);
-  if (data.closed < last && last >= data.start) go(`abschluss/${last}`, true); else arrive();
+
+// ---------- Merken, wo man war ----------
+
+const KEEP = ['basePath', 'month', 'group', 'kind', 'archYear', 'query', 'anTab', 'year', 'pick', 'all', 'allFix', 'draft', 'form', 'ask', 'wish', 'wait'];
+/** Scrollhöhe je Seite, damit „Zurück“ an der alten Stelle landet. */
+const places = {};
+function remember() {
+  try { store.setPlace({ at: Date.now(), path: location.hash.slice(2), y: scrollY, ...Object.fromEntries(KEEP.map(k => [k, ui[k]])) }); } catch { /* nur Komfort */ }
+}
+/** Öffnet die App dort, wo sie zuletzt war. Nach einer halben Stunde nur noch die Seite, ohne angefangene Eingaben. */
+function resume() {
+  const last = store.getPlace(), recent = last && Date.now() - last.at < 30 * 60000, reloaded = !!location.hash;
+  if (recent) for (const k of KEEP) if (last[k] !== undefined) ui[k] = last[k];
+  if (ui.month > base(data) || ui.month < firstMonth(data)) ui.month = base(data);
+  const path = recent ? last.path : last?.basePath;
+  ui.basePath = last?.basePath || 'monat';
+  ui.base = ui.basePath.split('/')[0];
+  if (!isPage(ui.base) || ui.base in SHEETS) ui.base = ui.basePath = 'monat';
+  if (!reloaded) history.replaceState({ i: 0 }, '', '#/' + (path || 'monat'));
+  else if (!history.state) history.replaceState({ i: 0 }, '', location.hash);
+
+  const before = addYm(thisMonth(), -1);
+  if (data.closed < before && before >= data.start) return go(`abschluss/${before}`, true);
+  const { draft, form } = ui, same = recent && last.path === location.hash.slice(2);
+  arrive();
+  // Angefangene Eingaben zurückholen, wenn dieselbe Zeile noch offen ist.
+  if (same && ui.route in SHEETS) {
+    if (ui.draft && draft && ui.draft.id === draft.id) ui.draft = draft;
+    if (isForm(ui.route) && form && ui.form.id === form.id) ui.form = form;
+    render();
+  }
+  if (last && last.basePath === ui.basePath) scrollTo(0, last.y);
 }
 
 // ---------- Aktionen ----------
@@ -262,13 +292,6 @@ const act = {
     const rows = [...data.tx].sort((a, b) => a.date < b.date ? -1 : 1).map(t => [t.date.split('-').reverse().join('.'), name[t.type], safe(t.title), safe(t.type === 'in' ? (INCOME.find(k => k[0] === t.kind) ?? INCOME[3])[1] : cat(t.cat)?.name ?? ''), ARTS.find(a => a[0] === t.art)?.[2] ?? '', (t.amount / 100).toFixed(2).replace('.', ','), t.rate === null ? '' : safe(RATES[t.rate])].join(';'));
     download(`finanztracker-${today()}.csv`, 'text/csv;charset=utf-8', '\uFEFF' + ['Datum;Typ;Titel;Kategorie;Archiv;Betrag;Bewertung', ...rows].join('\r\n'));
     toast('CSV-Datei in deinen Downloads'); render();
-  },
-  pinForm: () => { ui.pinForm = !ui.pinForm; ui.pinMsg = ''; render(); $('pin-neu')?.focus(); },
-  key: k => {
-    ui.wrong = false;
-    ui.pin = k === 'del' ? ui.pin.slice(0, -1) : (ui.pin + k).slice(0, 4);
-    if (ui.pin.length === 4) { const ok = ui.pin === store.getPin(); ui.pin = ''; if (ok) { ui.locked = false; return enter(); } ui.wrong = true; }
-    render();
   }
 };
 
@@ -288,13 +311,7 @@ const type = {
   query: v => { ui.query = v; render(); },
   uses: v => { ui.uses = Math.min(parseInt(v, 10) || 0, 99999); render(); },
   wish: v => { ui.wish = v; render(); },
-  apiKey: v => { try { store.setApiKey(v.trim()); } catch { toast('Der Key konnte nicht gespeichert werden.'); render(); } },
-  pin: () => {
-    const a = $('pin-neu').value, b = $('pin-wdh').value;
-    ui.pinMsg = b.length < 4 ? '' : !/^\d{4}$/.test(a) ? 'Nimm genau vier Ziffern.' : a !== b ? 'Die beiden PINs sind verschieden.' : '';
-    if (/^\d{4}$/.test(a) && a === b) { try { store.setPin(a); ui.pinForm = false; toast('PIN geändert'); } catch { ui.pinMsg = 'Die PIN konnte nicht gespeichert werden.'; } }
-    render();
-  }
+  apiKey: v => { try { store.setApiKey(v.trim()); } catch { toast('Der Key konnte nicht gespeichert werden.'); render(); } }
 };
 
 // ---------- Ereignisse ----------
@@ -306,9 +323,8 @@ document.addEventListener('click', e => {
   if (b && !b.disabled) act[b.dataset.act](b.dataset.arg);
 });
 document.addEventListener('input', e => { const el = e.target; if (el.dataset.in) type[el.dataset.in](el.value, el.dataset.arg); });
-document.addEventListener('focusout', () => setTimeout(() => { if (!ui.locked) render(); }));
+document.addEventListener('focusout', () => setTimeout(render));
 document.addEventListener('keydown', e => {
-  if (ui.locked) { if (/^\d$/.test(e.key)) act.key(e.key); else if (e.key === 'Backspace') act.key('del'); return; }
   if (e.key === 'Enter' && e.target.dataset?.enter && !e.isComposing) { e.preventDefault(); act[e.target.dataset.enter](); }
   else if (e.key === 'Escape' && ui.route in SHEETS) back();
 });
@@ -340,11 +356,12 @@ addEventListener('resize', () => {
   tall = Math.max(tall, innerHeight);
   document.body.classList.toggle('kb', innerHeight < tall * .78 && document.activeElement?.nodeName === 'INPUT');
 });
-addEventListener('popstate', arrive);
+history.scrollRestoration = 'manual';
+addEventListener('popstate', () => { const from = ui.basePath; arrive(); if (ui.basePath !== from) scrollTo(0, places[ui.basePath] ?? 0); });
+addEventListener('pagehide', remember);
 addEventListener('storage', e => { if (store.isDataKey(e.key) && e.newValue) { try { data = store.normalize(JSON.parse(e.newValue)); render(); } catch { /* andere Version der App ist offen */ } } });
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { hiddenAt = Date.now(); return; }
-  if (Date.now() - hiddenAt > 5 * 60000) Object.assign(ui, { locked: true, pin: '', wrong: false });
+  if (document.hidden) return remember();
   if (dayShown !== today()) { if (ui.month === ymOf(dayShown)) ui.month = ym(); if (ui.draft?.date === dayShown && !ui.draft.id) ui.draft.date = today(); if (ui.year === +dayShown.slice(0, 4)) ui.year = lastYear(data); if (ui.archYear === +dayShown.slice(0, 4)) ui.archYear = lastYear(data); dayShown = today(); }
   render();
 });
@@ -354,10 +371,14 @@ document.addEventListener('visibilitychange', () => {
 try {
   data = store.load();
   Object.assign(ui, { month: base(data), year: lastYear(data), archYear: lastYear(data) });
-  history.replaceState({ i: 0 }, '', location.hash || '#/monat');
-  render();
+  resume();
   navigator.storage?.persist?.();
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator) {
+    const updating = !!navigator.serviceWorker.controller;
+    // Eine neue Version übernimmt sofort, außer es ist gerade etwas zum Eintragen offen.
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (updating && !(ui.route in SHEETS) && document.activeElement?.nodeName !== 'INPUT') { remember(); location.reload(); } });
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
 } catch (e) {
   // Nichts überschreiben: die gespeicherten Daten bleiben liegen.
   $('page').textContent = `Die gespeicherten Daten lassen sich nicht lesen. Es wurde nichts verändert. (${e.message})`;

@@ -6,12 +6,10 @@ Persönliches Haushaltsbuch fürs Handy. Läuft komplett im Browser, ohne Build 
 
 Die App muss über https laufen, zum Beispiel mit GitHub Pages: **Settings → Pages → Deploy from a branch**, Ordner `/ (root)`. Danach die Adresse in Chrome auf Android öffnen und im Menü **Zum Startbildschirm hinzufügen** wählen. Ab dem ersten Start geht sie auch offline.
 
-Die Start-PIN ist `1234`, änderbar unter Analyse → Einstellungen.
-
 ## Gut zu wissen
 
 - **Daten:** liegen nur im Speicher von Chrome auf diesem Handy. Wer die Websitedaten löscht, löscht auch das Haushaltsbuch. Deshalb regelmäßig sichern.
-- **PIN:** ein Sichtschutz, keine Verschlüsselung. Vergessen? Websitedaten löschen und die letzte Sicherung einspielen. Dann gilt wieder `1234`.
+- **Kein Zugangsschutz:** Wer das entsperrte Handy hat, kann die App öffnen.
 - **Haiku:** Einsortieren und Auswertung brauchen einen eigenen Anthropic-API-Key, der in den Einstellungen eingetragen wird. Er steht weder im Code noch in der Sicherung. Gesendet wird nur auf Knopfdruck: beim Einsortieren Titel und Betrag der offenen Käufe, bei der Auswertung Summen, die teuersten Käufe und die Fehlkäufe.
 - **Start:** Gezählt wird ab Januar 2027 (`START` in `js/store.js`). Buchungen davor bleiben gespeichert, zählen aber nirgends mit.
 - **Änderungen** an Gehalt, Fixkosten und Budgets gelten ab dem aktuellen Monat, ältere Monate bleiben, wie sie waren.

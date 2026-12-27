@@ -1,5 +1,5 @@
 import { ARTS, CAT_ARTS, INCOME, RATES, backupAge, backupDue, base, catSpent, daysLeft, dueOn, firstMonth, firstYear, food, groupSum, guess, habits, investMonth, itemAt, lastYear, limitAt, month, monthly, nextDue, nextRate, open, parseEntry, rateLater, real, spentUntil, thirds, toRate, verAt, waited, wishReady, year, yearlyFix } from './calc.js';
-import { COLORS, getApiKey, getPin } from './store.js';
+import { COLORS, getApiKey } from './store.js';
 import { DAYS, MONTHS, addYm, cents, dayDiff, dayLong, eur, h, local, monthLong, monthName, pct, plain, sum, thisMonth, today, ymOf } from './util.js';
 
 const icon = (d, cls = '') => h`<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
@@ -307,7 +307,7 @@ ${top ? line('Größter Kauf', top.title, eur(top.amount)) : ''}${prev.tx.length
 <div class="end"><button class="main" data-act="closeMonth">Weiter zum ${monthName(thisMonth())}</button></div></main>`);
 }
 
-// ---------- Einstellungen und PIN ----------
+// ---------- Einstellungen ----------
 
 function settings(d, ui) {
   const age = backupAge(d), imp = ui.importing, i = imp?.data;
@@ -317,18 +317,13 @@ function settings(d, ui) {
 ${ui.error ? h`<p class="hint wine" role="alert">${ui.error}</p>` : ''}
 ${imp ? h`<div style="margin-top:6px;padding-top:16px;border-top:1px solid var(--line)"><div class="b" style="font-size:15px">Sicherung vom ${dayLong(imp.at)} ${imp.at.slice(0, 4)}</div><div style="margin-top:10px;display:grid;gap:6px;font-size:14px">${[['Buchungen', i.tx.length], ['Fixkosten', sum(i.groups.filter(g => !g.end), g => g.items.filter(x => itemAt(x, base(i))).length)], ['Kategorien', i.cats.filter(c => !c.gone).length], ['Bewertungen', i.tx.filter(t => t.rate !== null).length]].map(([n, v]) => h`<div class="pair"><span style="color:var(--text)">${n}</span><span class="b">${v}</span></div>`)}</div><p class="wine" style="margin-top:12px;font-size:13px;line-height:19px">Deine jetzigen Daten (${d.tx.length} Buchungen) werden ersetzt.</p><div class="pair" style="margin-top:6px"><button class="txt mute" data-act="cancelImport">Abbrechen</button><button class="txt wine" style="font-weight:600" data-act="doImport">Daten ersetzen</button></div></div>` : ''}</section>
 <section>${flip('remind', d.remind, h`<span>Erinnerung<small>Wenn die letzte Sicherung 30 Tage her ist</small></span>`, 'opt')}<button class="opt" data-act="csv"><span>Für Excel exportieren<small>Alle Buchungen als CSV-Datei</small></span></button></section>
-<section><h2>PIN</h2><p class="hint">Die PIN schützt vor neugierigen Blicken, verschlüsselt aber nichts. Merk sie dir gut, sie lässt sich nicht zurücksetzen.</p><button class="opt" style="margin-top:6px" data-act="pinForm" aria-expanded="${String(!!ui.pinForm)}"><span>PIN ändern${getPin() === '1234' ? h`<small>Noch die Start-PIN 1234</small>` : ''}</span><span aria-hidden="true" style="letter-spacing:.2em;color:var(--mute)">••••</span></button>
-${ui.pinForm ? h`<div style="padding:12px 0 4px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px">${[['pin-neu', 'Neue PIN'], ['pin-wdh', 'Wiederholen']].map(([id, n]) => h`<label class="f"><span style="margin:0">${n}</span><input id="${id}" type="password" inputmode="numeric" maxlength="4" autocomplete="off" data-in="pin" data-free="1" style="letter-spacing:.3em"></label>`)}</div><p class="hint" aria-live="polite">${ui.pinMsg || 'Vier Ziffern, zweimal gleich.'}</p>` : ''}</section>
 <section><h2>Haiku</h2><p class="hint">Für Einsortieren und Auswertung. Ohne Key funktioniert alles andere weiter.</p><label class="f" style="display:block;margin-top:16px"><span>API-Key</span><input id="api-key" type="password" autocomplete="off" data-in="apiKey" data-free="1" value="${getApiKey()}" placeholder="Noch nicht eingetragen"></label><p style="margin-top:12px;font-size:13px;line-height:19px;color:var(--text)">Der Key liegt ungeschützt auf diesem Handy und ist nicht in der Sicherung enthalten. Nimm einen eigenen mit niedrigem Ausgabenlimit.</p></section></main>`, 'analyse');
 }
-
-const lock = ui => h`<div class="app" data-key="pin"><main class="pin"><div><h1>PIN eingeben</h1><div class="pins ${ui.wrong ? 'bad' : ''}" role="img" aria-label="${ui.pin.length} von 4 Ziffern eingegeben">${[0, 1, 2, 3].map(i => h`<i class="${i < ui.pin.length ? 'on' : ''}"></i>`)}</div><p class="hint ${ui.wrong ? 'wine' : ''}" aria-live="polite" style="margin-top:20px;min-height:20px">${ui.wrong ? 'Das war nicht die richtige PIN.' : getPin() === '1234' ? 'Die Start-PIN ist 1234.' : ''}</p></div>
-<div class="pad">${['1', '2', '3', '4', '5', '6', '7', '8', '9'].map(n => h`<button data-act="key" data-arg="${n}">${n}</button>`)}<span></span><button data-act="key" data-arg="0">0</button><button class="del" data-act="key" data-arg="del">Löschen</button></div></main></div>`;
 
 const PAGES = { monat: home, einsortieren: sorting, fixkosten: (d, ui) => costs(d, ui, 'fixkosten'), budgets: (d, ui) => costs(d, ui, 'budgets'), archiv: archive, analyse: analysis, bewerten: rating, wunschliste: wishlist, abschluss: closing, einstellungen: settings };
 export const SHEETS = { eintragen: entrySheet, buchung: entrySheet, sparen: savingSheet, posten: formSheet, kategorie: formSheet, budget: formSheet, wunsch: formSheet, loeschen: deleteSheet };
 export const isPage = name => name in PAGES || name in SHEETS;
 
-export const pageView = (d, ui) => ui.locked ? lock(ui) : PAGES[ui.base](d, ui);
-export const layerView = (d, ui) => !ui.locked && SHEETS[ui.route] ? SHEETS[ui.route](d, ui) : '';
-export const toastView = ui => ui.toast && !ui.locked ? h`<div><span class="any">${ui.toast.text}</span>${ui.toast.undo ? h`<button data-act="undo">Rückgängig</button>` : ''}</div>` : '';
+export const pageView = (d, ui) => PAGES[ui.base](d, ui);
+export const layerView = (d, ui) => SHEETS[ui.route] ? SHEETS[ui.route](d, ui) : '';
+export const toastView = ui => ui.toast ? h`<div><span class="any">${ui.toast.text}</span>${ui.toast.undo ? h`<button data-act="undo">Rückgängig</button>` : ''}</div>` : '';

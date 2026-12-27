@@ -1,6 +1,6 @@
 import { thisMonth, today, addYm, uid } from './util.js';
 
-const KEY = 'finanztracker.data', PIN = 'finanztracker.pin', API = 'finanztracker.apikey';
+const KEY = 'finanztracker.data', PLACE = 'finanztracker.ort', API = 'finanztracker.apikey';
 
 export const COLORS = [['Grün', '#2E7D4F'], ['Ocker', '#C08410'], ['Petrol', '#1286A6'], ['Indigo', '#5A4FC4'], ['Kupfer', '#B8522A'], ['Mauve', '#A64C9C'], ['Oliv', '#7C8F1E'], ['Stahlblau', '#3E6FB0']];
 
@@ -86,13 +86,14 @@ export function normalize(input) {
 }
 
 export function load() {
+  localStorage.removeItem('finanztracker.pin'); // gab es bis Fassung 2 der App
   const raw = localStorage.getItem(KEY);
   return raw ? normalize(JSON.parse(raw)) : fresh();
 }
 export const save = data => localStorage.setItem(KEY, JSON.stringify(data));
 export const isDataKey = key => key === KEY;
 
-export const getPin = () => localStorage.getItem(PIN) || '1234';
-export const setPin = pin => localStorage.setItem(PIN, pin);
+export const setPlace = place => localStorage.setItem(PLACE, JSON.stringify(place));
+export const getPlace = () => { try { return JSON.parse(localStorage.getItem(PLACE)); } catch { return null; } };
 export const getApiKey = () => localStorage.getItem(API) || '';
 export const setApiKey = key => key ? localStorage.setItem(API, key) : localStorage.removeItem(API);
