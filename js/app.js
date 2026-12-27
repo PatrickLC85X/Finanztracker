@@ -1,10 +1,11 @@
 import { change, CAT_ARTS, ARTS, INCOME, RATES, base, firstMonth, firstYear, investMonth, itemAt, lastYear, open, parseEntry, toRate } from './calc.js';
 import * as haiku from './haiku.js';
+import * as show from './showcase.js';
 import * as store from './store.js';
 import { addYm, cents, monthLong, plain, thisMonth, today, uid, ymOf } from './util.js';
 import { SHEETS, draftEntry, isForm, isPage, layerView, pageView, toastView } from './views.js';
 
-let data, dayShown = today(), toastTimer;
+let data, dayShown = today(), toastTimer, switching = false;
 const $ = id => document.getElementById(id);
 const ui = {
   route: 'monat', base: 'monat', basePath: 'monat', arg: '', month: '', day: null, all: false, toast: null, error: '', busy: '',
@@ -90,7 +91,7 @@ const newDraft = mode => ({ id: null, mode, text: '', date: today(), open: false
 function arrive() {
   const from = ui.basePath, y = scrollY;
   let [name, arg = ''] = location.hash.replace(/^#\/?/, '').split('/');
-  if (!isPage(name) || (name === 'abschluss' && !(/^\d{4}-\d\d$/.test(arg) && arg >= data.start && arg < thisMonth())) || (name === 'buchung' && !tx(arg)) || (isForm(name) && !openForm(name, arg)) || (name === 'loeschen' && !ui.ask)) { [name, arg = ''] = (isPage(name) && ui.basePath || 'monat').split('/'); history.replaceState(history.state, '', `#/${name}${arg && '/' + arg}`); }
+  if (!isPage(name) || (name === 'abschluss' && !(/^\d{4}-\d\d$/.test(arg) && arg >= data.start && arg < thisMonth())) || (name === 'buchung' && !tx(arg)) || (isForm(name) && !openForm(name, arg)) || (name === 'loeschen' && !ui.ask) || (name === 'showcase' && !store.demo)) { [name, arg = ''] = (isPage(name) && ui.basePath || 'monat').split('/'); history.replaceState(history.state, '', `#/${name}${arg && '/' + arg}`); }
   Object.assign(ui, { route: name, arg, error: '', day: null });
   if (!(name in SHEETS)) { places[from] = y; ui.base = name; ui.basePath = name + (arg && '/' + arg); }
   if (name === 'eintragen') { ui.draft = newDraft(ui.nextMode ?? 'buy'); ui.nextMode = null; }
@@ -126,6 +127,7 @@ const KEEP = ['basePath', 'month', 'group', 'kind', 'archYear', 'query', 'anTab'
 /** Scrollhöhe je Seite, damit „Zurück“ an der alten Stelle landet. */
 const places = {};
 function remember() {
+  if (switching) return;
   try { store.setPlace({ at: Date.now(), path: location.hash.slice(2), y: scrollY, ...Object.fromEntries(KEEP.map(k => [k, ui[k]])) }); } catch { /* nur Komfort */ }
 }
 /** Öffnet die App dort, wo sie zuletzt war. Nach einer halben Stunde nur noch die Seite, ohne angefangene Eingaben. */
@@ -164,6 +166,13 @@ function download(name, type, text) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
+/** Wechselt zwischen echtem Haushaltsbuch und Showcase. Der Neustart räumt alles Angezeigte weg. */
+function restart() {
+  history.replaceState({ i: 0 }, '', '#/monat');
+  switching = true;
+  location.reload();
+}
+const pause = () => new Promise(done => setTimeout(done, 900));
 async function withHaiku(name, job) {
   Object.assign(ui, { busy: name, error: '' });
   render();
@@ -206,7 +215,7 @@ const act = {
   sort: arg => { const [id, c] = arg.split('|'); if (!ui.sorted.includes(id)) ui.sorted.push(id); const now = open(data).filter(t => t.id !== id); ui.sortOpen = now[0]?.id ?? null; commit(() => Object.assign(tx(id), { cat: c, art: tx(id).cat === c ? tx(id).art : null })); },
   sortArt: arg => { const [id, a] = arg.split('|'); commit(() => { tx(id).art = a || null; }); },
   autoSort: () => withHaiku('sort', async () => {
-    const found = await haiku.sort(store.getApiKey(), data.cats, open(data));
+    const found = store.demo ? (await pause(), show.sort(data, open(data))) : await haiku.sort(store.getApiKey(), data.cats, open(data));
     // Nur zuordnen, was inzwischen noch offen ist.
     const fits = found.filter(r => tx(r.id) && !tx(r.id).cat && cat(r.cat) && !cat(r.cat).gone);
     ui.sorted.push(...fits.map(r => r.id).filter(id => !ui.sorted.includes(id)));
@@ -257,7 +266,7 @@ const act = {
   anYear: n => { ui.year = Math.min(lastYear(data), Math.max(firstYear(data), ui.year + +n)); ui.pick = null; render(); },
   pick: i => { ui.pick = +i; render(); },
   allFix: () => { ui.allFix = !ui.allFix; render(); },
-  review: () => withHaiku('review', async () => { const text = await haiku.review(store.getApiKey(), data); commit(() => { data.analysis = { at: today(), text }; }); }),
+  review: () => withHaiku('review', async () => { const text = store.demo ? (await pause(), show.review(data)) : await haiku.review(store.getApiKey(), data); commit(() => { data.analysis = { at: today(), text }; }); }),
 
   rate: i => { ui.rate = +i; render(); },
   saveRate: () => {
@@ -278,7 +287,16 @@ const act = {
   dropWish: id => commit(() => { data.wishes.find(x => x.id === id).dropped = today(); }, 'Verworfen'),
   closeMonth: () => { commit(() => { data.closed = addYm(thisMonth(), -1); }); ui.month = ym(); go('monat', true); },
 
+  showStart: () => {
+    const d = show.showcase();
+    d.analysis.text = show.review(d);
+    try { store.startShowcase(d); } catch { store.endShowcase(); toast('Der Showcase konnte nicht starten. Der Speicher ist voll oder gesperrt.'); return render(); }
+    restart();
+  },
+  showEnd: () => { store.endShowcase(); restart(); },
+
   backup: () => {
+    if (store.demo) { toast('Im Showcase wird keine Datei erstellt'); return render(); }
     const before = data.lastBackup;
     if (!commit(() => { data.lastBackup = today(); })) return;
     try { download(`finanztracker-${today()}.json`, 'application/json', JSON.stringify({ app: 'finanztracker', exported: today(), data }, null, 1)); toast('Sicherung in deinen Downloads'); render(); }
@@ -288,6 +306,7 @@ const act = {
   doImport: () => { const next = ui.importing.data; ui.importing = null; if (commit(() => { data = next; }, 'Sicherung eingespielt')) { Object.assign(ui, { month: ym(), group: null }); render(); } },
   remind: () => commit(() => { data.remind = !data.remind; }),
   csv: () => {
+    if (store.demo) { toast('Im Showcase wird keine Datei erstellt'); return render(); }
     const safe = s => `"${(/^[=+\-@\t]/.test(s) ? "'" + s : s).replace(/"/g, '""')}"`, name = { buy: 'Ausgabe', in: 'Einnahme', waste: 'Weggeworfen' };
     const rows = [...data.tx].sort((a, b) => a.date < b.date ? -1 : 1).map(t => [t.date.split('-').reverse().join('.'), name[t.type], safe(t.title), safe(t.type === 'in' ? (INCOME.find(k => k[0] === t.kind) ?? INCOME[3])[1] : cat(t.cat)?.name ?? ''), ARTS.find(a => a[0] === t.art)?.[2] ?? '', (t.amount / 100).toFixed(2).replace('.', ','), t.rate === null ? '' : safe(RATES[t.rate])].join(';'));
     download(`finanztracker-${today()}.csv`, 'text/csv;charset=utf-8', '\uFEFF' + ['Datum;Typ;Titel;Kategorie;Archiv;Betrag;Bewertung', ...rows].join('\r\n'));
@@ -359,7 +378,7 @@ addEventListener('resize', () => {
 history.scrollRestoration = 'manual';
 addEventListener('popstate', () => { const from = ui.basePath; arrive(); if (ui.basePath !== from) scrollTo(0, places[ui.basePath] ?? 0); });
 addEventListener('pagehide', remember);
-addEventListener('storage', e => { if (store.isDataKey(e.key) && e.newValue) { try { data = store.normalize(JSON.parse(e.newValue)); render(); } catch { /* andere Version der App ist offen */ } } });
+addEventListener('storage', e => { if (store.switched(e.key)) return restart(); if (store.isDataKey(e.key) && e.newValue) { try { data = store.normalize(JSON.parse(e.newValue)); render(); } catch { /* andere Version der App ist offen */ } } });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return remember();
   if (dayShown !== today()) { if (ui.month === ymOf(dayShown)) ui.month = ym(); if (ui.draft?.date === dayShown && !ui.draft.id) ui.draft.date = today(); if (ui.year === +dayShown.slice(0, 4)) ui.year = lastYear(data); if (ui.archYear === +dayShown.slice(0, 4)) ui.archYear = lastYear(data); dayShown = today(); }
@@ -369,8 +388,9 @@ document.addEventListener('visibilitychange', () => {
 // ---------- Start ----------
 
 try {
-  data = store.load();
-  Object.assign(ui, { month: base(data), year: lastYear(data), archYear: lastYear(data) });
+  try { data = store.load(); } catch (e) { if (!store.demo) throw e; data = show.showcase(); }
+  const shown = store.demo ? show.bestYear() : lastYear(data);
+  Object.assign(ui, { month: base(data), year: shown, archYear: shown });
   resume();
   navigator.storage?.persist?.();
   if ('serviceWorker' in navigator) {

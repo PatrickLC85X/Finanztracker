@@ -1,6 +1,6 @@
 import { thisMonth, today, addYm, uid } from './util.js';
 
-const KEY = 'finanztracker.data', PLACE = 'finanztracker.ort', API = 'finanztracker.apikey';
+const KEY = 'finanztracker.data', PLACE = 'finanztracker.ort', API = 'finanztracker.apikey', SHOW = 'finanztracker.showcase', SHOW_PLACE = 'finanztracker.showcase.ort';
 
 export const COLORS = [['Grün', '#2E7D4F'], ['Ocker', '#C08410'], ['Petrol', '#1286A6'], ['Indigo', '#5A4FC4'], ['Kupfer', '#B8522A'], ['Mauve', '#A64C9C'], ['Oliv', '#7C8F1E'], ['Stahlblau', '#3E6FB0']];
 
@@ -85,15 +85,31 @@ export function normalize(input) {
   };
 }
 
+/** Solange der Showcase-Speicher existiert, arbeitet die App nur damit und fasst die echten Daten nicht an. */
+export const demo = typeof localStorage !== 'undefined' && localStorage.getItem(SHOW) !== null;
+const key = demo ? SHOW : KEY, placeKey = demo ? SHOW_PLACE : PLACE;
+
+export function startShowcase(data) {
+  localStorage.removeItem(SHOW_PLACE);
+  localStorage.setItem(SHOW, JSON.stringify(data));
+}
+export function endShowcase() {
+  localStorage.removeItem(SHOW);
+  localStorage.removeItem(SHOW_PLACE);
+}
+
 export function load() {
   localStorage.removeItem('finanztracker.pin'); // gab es bis Fassung 2 der App
-  const raw = localStorage.getItem(KEY);
+  const raw = localStorage.getItem(key);
   return raw ? normalize(JSON.parse(raw)) : fresh();
 }
-export const save = data => localStorage.setItem(KEY, JSON.stringify(data));
-export const isDataKey = key => key === KEY;
+export const save = data => localStorage.setItem(key, JSON.stringify(data));
+export const isDataKey = k => k === key;
+/** Ein anderes Fenster hat den Showcase gestartet oder beendet. */
+export const switched = k => k === SHOW && (localStorage.getItem(SHOW) !== null) !== demo;
 
-export const setPlace = place => localStorage.setItem(PLACE, JSON.stringify(place));
-export const getPlace = () => { try { return JSON.parse(localStorage.getItem(PLACE)); } catch { return null; } };
-export const getApiKey = () => localStorage.getItem(API) || '';
-export const setApiKey = key => key ? localStorage.setItem(API, key) : localStorage.removeItem(API);
+export const setPlace = place => localStorage.setItem(placeKey, JSON.stringify(place));
+export const getPlace = () => { try { return JSON.parse(localStorage.getItem(placeKey)); } catch { return null; } };
+// Der echte Key bleibt im Showcase außen vor.
+export const getApiKey = () => demo ? 'showcase' : localStorage.getItem(API) || '';
+export const setApiKey = value => { if (!demo) value ? localStorage.setItem(API, value) : localStorage.removeItem(API); };

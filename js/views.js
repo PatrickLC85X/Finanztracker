@@ -1,5 +1,5 @@
 import { ARTS, CAT_ARTS, INCOME, RATES, backupAge, backupDue, base, catSpent, daysLeft, dueOn, firstMonth, firstYear, food, groupSum, guess, habits, investMonth, itemAt, lastYear, limitAt, month, monthly, nextDue, nextRate, open, parseEntry, rateLater, real, spentUntil, thirds, toRate, verAt, waited, wishReady, year, yearlyFix } from './calc.js';
-import { COLORS, getApiKey } from './store.js';
+import { COLORS, demo, getApiKey } from './store.js';
 import { DAYS, MONTHS, addYm, cents, dayDiff, dayLong, eur, h, local, monthLong, monthName, pct, plain, sum, thisMonth, today, ymOf } from './util.js';
 
 const icon = (d, cls = '') => h`<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
@@ -14,7 +14,7 @@ const NAV = [['monat', 'Monat', 'M4 6.5h16v13H4zM4 10.5h16M8.5 4v4M15.5 4v4'], [
 const nav = on => h`<nav class="nav" aria-label="Hauptnavigation">${NAV.map(n => n
   ? h`<a href="#/${n[0]}" ${n[0] === on ? h`aria-current="page"` : ''}>${icon(n[2])}${n[1]}</a>`
   : h`<a class="plus" href="#/eintragen" aria-label="Neue Buchung eintragen">${icon('M12 5v14M5 12h14')}</a>`)}</nav>`;
-const page = (key, head, body, tab) => h`<div class="app" data-key="${key}">${head}${body}${tab ? nav(tab) : ''}</div>`;
+const page = (key, head, body, tab) => h`<div class="app" data-key="${key}">${demo ? h`<p class="demo">Showcase mit erfundenen Zahlen</p>` : ''}${head}${body}${tab ? nav(tab) : ''}</div>`;
 const sub = (title, hint) => h`<header class="head sub"><button class="back" data-act="back" aria-label="Zurück">${icon(LEFT)}</button><h1>${title}</h1>${hint ? h`<p class="hint" aria-live="polite">${hint}</p>` : ''}</header>`;
 const link = (to, a, b) => h`<a class="link" href="#/${to}"><span>${a}</span><span>${b}</span>${icon(RIGHT, 's')}</a>`;
 const stat = (n, v, extra) => h`<div><dt>${n}</dt><dd>${v}</dd>${extra ? h`<dd class="small">${extra}</dd>` : ''}</div>`;
@@ -152,7 +152,7 @@ function sorting(d, ui) {
     h`<main class="fillcol" style="padding-top:14px"><div>${rows.map(t => { const c = catOf(d, t), isOpen = ui.sortOpen === t.id; return h`<div style="border-bottom:1px solid var(--line)" data-key="${t.id}">
 <button data-act="sortOpen" data-arg="${t.id}" aria-expanded="${String(isOpen)}" style="width:100%;padding:16px 0 14px"><span class="pair b" style="font-size:17px;line-height:22px;letter-spacing:-.015em"><span class="any">${t.title}</span><span class="nw">${eur(t.amount)}</span></span><span class="meta" style="margin-top:3px;font-size:13px;line-height:18px">${dot(c?.color)}<span>${c ? c.name : 'Noch nicht einsortiert'}</span><span class="nw" style="margin-left:auto">${DAYS[local(t.date).getDay()].slice(0, 2)}, ${dayLong(t.date)}</span></span></button>
 ${isOpen ? h`<div class="dots two" role="group" aria-label="Kategorie wählen">${d.cats.filter(x => !x.gone).map(x => h`<button data-act="sort" data-arg="${t.id}|${x.id}" aria-pressed="${String(x.id === t.cat)}">${dot(x.color)}<span class="any">${x.name}</span></button>`)}</div>` : ''}${t.cat ? artPicker('sortArt', t.id, t.cat, t.art) : ''}</div>`; })}</div>
-<div class="end">${ui.busy === 'sort' ? '' : ui.error ? h`<p class="hint wine" role="alert" style="margin-bottom:14px">${ui.error}</p>` : h`<p class="hint" style="margin-bottom:14px;font-size:13px">${n ? key ? 'Haiku ordnet nur zu, was du offen lässt. Dafür gehen Titel und Betrag an Anthropic.' : 'Für Haiku fehlt noch dein API-Key. Von Hand geht es auch ohne.' : 'Tippe auf einen Kauf, wenn etwas nicht passt.'}</p>`}
+<div class="end">${ui.busy === 'sort' ? '' : ui.error ? h`<p class="hint wine" role="alert" style="margin-bottom:14px">${ui.error}</p>` : h`<p class="hint" style="margin-bottom:14px;font-size:13px">${n ? key ? 'Haiku ordnet nur zu, was du offen lässt.' + (demo ? '' : ' Dafür gehen Titel und Betrag an Anthropic.') : 'Für Haiku fehlt noch dein API-Key. Von Hand geht es auch ohne.' : 'Tippe auf einen Kauf, wenn etwas nicht passt.'}</p>`}
 ${n ? key ? h`<button class="main" data-act="autoSort" ${ui.busy ? h`disabled` : ''}>${ui.busy === 'sort' ? 'Haiku sortiert …' : 'Von Haiku einsortieren lassen'}</button>` : h`<a class="main" href="#/einstellungen">API-Key eintragen</a>` : h`<button class="main" data-act="back">Fertig</button>`}</div></main>`);
 }
 
@@ -210,6 +210,8 @@ function deleteSheet(d, ui) {
   const text = kind === 'kategorie' ? `${n ? `${n === 1 ? 'Der Posten darin wird' : `Alle ${n} Posten darin werden`} mit gelöscht. ` : ''}Ab ${ym} zählt nichts davon mehr.` : kind === 'budget' ? 'Ihr Limit fällt weg. Käufe, die schon darin liegen, bleiben erhalten.' : `Der Posten zählt ab ${ym} nicht mehr.`;
   return h`<button class="scrim" data-act="back" aria-label="Abbrechen"></button><section class="sheet" data-key="loeschen" role="alertdialog" aria-label="Löschen bestätigen"><h1 class="any">„${name}“ löschen?</h1><p style="margin-bottom:22px;font-size:15px;line-height:21px;color:var(--text)">${text}</p><button class="main danger" data-act="doDelete">Ja, löschen</button><button class="txt" style="width:100%;margin-top:6px;justify-content:center" data-act="back">Abbrechen</button></section>`;
 }
+
+const showcaseSheet = () => h`<button class="scrim" data-act="back" aria-label="Abbrechen"></button><section class="sheet" data-key="showcase" role="alertdialog" aria-label="Showcase beenden"><h1>Showcase beenden?</h1><p style="margin-bottom:22px;font-size:15px;line-height:21px;color:var(--text)">Danach sind sofort deine echten Zahlen zu sehen. Was du im Showcase eingetragen hast, wird verworfen.</p><button class="main" data-act="showEnd">Beenden und echte Zahlen zeigen</button><button class="txt" style="width:100%;margin-top:6px;justify-content:center" data-act="back">Im Showcase bleiben</button></section>`;
 
 // ---------- Archiv ----------
 
@@ -272,7 +274,7 @@ function analysis(d, ui) {
 <section style="border-top:1px solid var(--line);padding-top:28px"><h2>Persönliche Auswertung</h2>
 ${a ? h`<div class="any" style="margin-top:10px;font-size:15px;line-height:23px;white-space:pre-line">${a.text}</div><div class="small" style="margin-top:8px">Von Haiku, ${dayLong(a.at)}</div>` : h`<p class="hint">Haiku liest deine Kennzahlen und Fehlkäufe und schreibt dir, was auffällt.</p>`}
 ${ui.error ? h`<p class="hint wine" role="alert" style="margin-top:12px">${ui.error}</p>` : ''}
-${key ? h`<button class="main" style="margin-top:16px" data-act="review" ${ui.busy ? h`disabled` : ''}>${busy ? 'Haiku liest …' : a ? 'Neu auswerten lassen' : 'Von Haiku auswerten lassen'}</button><p class="small" style="margin-top:14px">Dafür gehen deine Summen, die teuersten Käufe und die Fehlkäufe an Anthropic.</p>` : h`<a class="main" style="margin-top:16px" href="#/einstellungen">API-Key eintragen</a>`}</section></main>`, 'analyse');
+${key ? h`<button class="main" style="margin-top:16px" data-act="review" ${ui.busy ? h`disabled` : ''}>${busy ? 'Haiku liest …' : a ? 'Neu auswerten lassen' : 'Von Haiku auswerten lassen'}</button><p class="small" style="margin-top:14px">${demo ? 'Im Showcase erscheint eine Beispielantwort.' : 'Dafür gehen deine Summen, die teuersten Käufe und die Fehlkäufe an Anthropic.'}</p>` : h`<a class="main" style="margin-top:16px" href="#/einstellungen">API-Key eintragen</a>`}</section></main>`, 'analyse');
 }
 
 // ---------- Bewerten, Wunschliste, Abschluss ----------
@@ -313,15 +315,16 @@ function settings(d, ui) {
   const age = backupAge(d), imp = ui.importing, i = imp?.data;
   return page('einstellungen', sub('Einstellungen'), h`<main class="gap" style="gap:40px">
 <section class="card" style="padding:20px"><h2>Sicherung</h2><p class="hint ${age >= 30 ? 'wine' : ''}">${d.lastBackup ? age === 0 ? 'Heute gesichert.' : `Letzte Sicherung vor ${age} ${age === 1 ? 'Tag' : 'Tagen'}.${age >= 30 ? ' Zeit für eine neue.' : ''}` : 'Noch nie gesichert. Deine Daten liegen nur auf diesem Handy.'}</p><button class="main" style="margin-top:18px" data-act="backup">Jetzt sichern</button>
-<label class="txt" style="width:100%;margin-top:8px;justify-content:center;cursor:pointer;position:relative">Sicherung einspielen<input class="vh" type="file" id="datei" accept="application/json,.json" data-file="1" data-free="1"></label>
+${demo ? '' : h`<label class="txt" style="width:100%;margin-top:8px;justify-content:center;cursor:pointer;position:relative">Sicherung einspielen<input class="vh" type="file" id="datei" accept="application/json,.json" data-file="1" data-free="1"></label>`}
 ${ui.error ? h`<p class="hint wine" role="alert">${ui.error}</p>` : ''}
 ${imp ? h`<div style="margin-top:6px;padding-top:16px;border-top:1px solid var(--line)"><div class="b" style="font-size:15px">Sicherung vom ${dayLong(imp.at)} ${imp.at.slice(0, 4)}</div><div style="margin-top:10px;display:grid;gap:6px;font-size:14px">${[['Buchungen', i.tx.length], ['Fixkosten', sum(i.groups.filter(g => !g.end), g => g.items.filter(x => itemAt(x, base(i))).length)], ['Kategorien', i.cats.filter(c => !c.gone).length], ['Bewertungen', i.tx.filter(t => t.rate !== null).length]].map(([n, v]) => h`<div class="pair"><span style="color:var(--text)">${n}</span><span class="b">${v}</span></div>`)}</div><p class="wine" style="margin-top:12px;font-size:13px;line-height:19px">Deine jetzigen Daten (${d.tx.length} Buchungen) werden ersetzt.</p><div class="pair" style="margin-top:6px"><button class="txt mute" data-act="cancelImport">Abbrechen</button><button class="txt wine" style="font-weight:600" data-act="doImport">Daten ersetzen</button></div></div>` : ''}</section>
 <section>${flip('remind', d.remind, h`<span>Erinnerung<small>Wenn die letzte Sicherung 30 Tage her ist</small></span>`, 'opt')}<button class="opt" data-act="csv"><span>Für Excel exportieren<small>Alle Buchungen als CSV-Datei</small></span></button></section>
-<section><h2>Haiku</h2><p class="hint">Für Einsortieren und Auswertung. Ohne Key funktioniert alles andere weiter.</p><label class="f" style="display:block;margin-top:16px"><span>API-Key</span><input id="api-key" type="password" autocomplete="off" data-in="apiKey" data-free="1" value="${getApiKey()}" placeholder="Noch nicht eingetragen"></label><p style="margin-top:12px;font-size:13px;line-height:19px;color:var(--text)">Der Key liegt ungeschützt auf diesem Handy und ist nicht in der Sicherung enthalten. Nimm einen eigenen mit niedrigem Ausgabenlimit.</p></section></main>`, 'analyse');
+<section><h2>Showcase</h2>${demo ? h`<p class="hint">Du siehst ein erfundenes Haushaltsbuch. Deine echten Daten liegen unverändert daneben.</p><a class="ghost wide" style="margin-top:16px" href="#/showcase">Showcase beenden</a>` : h`<p class="hint">Zum Vorzeigen: Die App zeigt ein erfundenes Haushaltsbuch mit mehreren Monaten. Deine echten Zahlen sind so lange nirgends zu sehen und bleiben unverändert.</p><button class="ghost wide" style="margin-top:16px" data-act="showStart">Showcase starten</button>`}</section>
+${demo ? '' : h`<section><h2>Haiku</h2><p class="hint">Für Einsortieren und Auswertung. Ohne Key funktioniert alles andere weiter.</p><label class="f" style="display:block;margin-top:16px"><span>API-Key</span><input id="api-key" type="password" autocomplete="off" data-in="apiKey" data-free="1" value="${getApiKey()}" placeholder="Noch nicht eingetragen"></label><p style="margin-top:12px;font-size:13px;line-height:19px;color:var(--text)">Der Key liegt ungeschützt auf diesem Handy und ist nicht in der Sicherung enthalten. Nimm einen eigenen mit niedrigem Ausgabenlimit.</p></section>`}</main>`, 'analyse');
 }
 
 const PAGES = { monat: home, einsortieren: sorting, fixkosten: (d, ui) => costs(d, ui, 'fixkosten'), budgets: (d, ui) => costs(d, ui, 'budgets'), archiv: archive, analyse: analysis, bewerten: rating, wunschliste: wishlist, abschluss: closing, einstellungen: settings };
-export const SHEETS = { eintragen: entrySheet, buchung: entrySheet, sparen: savingSheet, posten: formSheet, kategorie: formSheet, budget: formSheet, wunsch: formSheet, loeschen: deleteSheet };
+export const SHEETS = { eintragen: entrySheet, buchung: entrySheet, sparen: savingSheet, posten: formSheet, kategorie: formSheet, budget: formSheet, wunsch: formSheet, loeschen: deleteSheet, showcase: showcaseSheet };
 export const isPage = name => name in PAGES || name in SHEETS;
 
 export const pageView = (d, ui) => PAGES[ui.base](d, ui);

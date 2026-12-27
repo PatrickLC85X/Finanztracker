@@ -1,8 +1,8 @@
 // Bei jeder Änderung an der App die Nummer erhöhen, sonst zeigt das Handy die alte Version.
-const CACHE = 'finanztracker-3';
+const CACHE = 'finanztracker-4';
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
-  'js/app.js', 'js/views.js', 'js/calc.js', 'js/store.js', 'js/haiku.js', 'js/util.js',
+  'js/app.js', 'js/views.js', 'js/calc.js', 'js/store.js', 'js/showcase.js', 'js/haiku.js', 'js/util.js',
   'fonts/geist-latin-wght-normal.woff2', 'fonts/geist-latin-ext-wght-normal.woff2',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png'
 ];

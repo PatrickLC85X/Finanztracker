@@ -2,7 +2,8 @@ import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { backupDue, base, change, dueOn, guess, habits, itemAt, month, monthly, nextDue, open, parseEntry, real, toRate, year, yearlyFix, daysLeft } from '../js/calc.js';
 import { fresh, newItem, normalize } from '../js/store.js';
-import { addMonths, cents, eur } from '../js/util.js';
+import { bestYear, review, showcase, sort } from '../js/showcase.js';
+import { addMonths, cents, eur, today } from '../js/util.js';
 
 mock.timers.enable({ apis: ['Date'], now: new Date(2027, 11, 26, 12) });
 const buy = (date, amount, cat = null, more = {}) => ({ id: date + amount, type: 'buy', date, title: 'X', amount, cat, art: null, kind: null, later: false, rate: null, uses: 0, ...more });
@@ -120,4 +121,24 @@ test('Erinnerung an die Sicherung nach 30 Tagen', () => {
   assert.equal(backupDue(d), false);
   assert.equal(backupDue({ ...d, since: '2027-11-26' }), true);
   assert.equal(backupDue({ ...d, lastBackup: '2027-12-20', since: '2026-01-01' }), false);
+});
+
+test('Showcase: zu jedem Datum stimmig und gefüllt', () => {
+  const back = Date.now();
+  for (const day of ['2027-01-01', '2027-01-31', '2027-04-02', '2028-02-29', '2027-12-27', '2026-12-27']) {
+    mock.timers.setTime(new Date(`${day}T12:00`).getTime());
+    const d = showcase();
+    assert.deepEqual(normalize(JSON.parse(JSON.stringify(d))), d, day);
+    assert.ok(d.tx.every(t => t.date <= today()), day);
+    const all = [...year(d, +day.slice(0, 4) - 1), ...year(d, +day.slice(0, 4))].filter(Boolean);
+    assert.ok(all.length >= 13 && all.every(m => m.fix > 0 && m.income > 0 && m.free > 0), day);
+    assert.ok(all.slice(0, -1).every(m => m.saved / m.income > .05 && m.saved / m.income < .5), day);
+    const hab = habits(d, bestYear());
+    assert.ok(hab.count.every(n => n > 0) && hab.use.length > 3 && toRate(d).length === 2 && open(d).length === 3, day);
+    assert.equal(sort(d, open(d)).length, 3);
+    const once = d.tx.filter(t => t.later || t.art).map(t => t.title);
+    assert.equal(new Set(once).size, once.length, day);
+    assert.doesNotMatch(review(d), /NaN|undefined|Infinity/);
+  }
+  mock.timers.setTime(back);
 });
